@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MC-RISCV results</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#111111,#eceef5);--ink2:light-dark(#5b5f6b,#9aa0b2);
+ --zone:light-dark(#eef2ff,#141a2e);--rule:light-dark(#d6dcef,#252c45);--strip:#1240e0;
+ --s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);
+ --bnd:light-dark(#9dc8f7,#1757ac);--hi:light-dark(rgba(18,64,224,.10),rgba(80,120,255,.16))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.4vw,48px);max-width:22ch}
+h2{font-size:clamp(22px,2.6vw,30px);max-width:34ch;margin-bottom:6px}
+.band{padding-block:clamp(26px,4vw,56px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header{background:var(--strip);color:#fff}
+header p{color:#dfe6ff;max-width:70ch;margin:12px 0 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:2px;background:var(--rule);margin-top:0}
+.kpi{background:var(--zone);padding:18px 20px}
+.kpi b{display:block;font:600 clamp(28px,3.4vw,40px)/1.05 "Space Grotesk",Inter,sans-serif}
+.kpi span{color:var(--ink2);font-size:14px}
+.kpi em{font-style:normal;color:var(--ink)}
+.lede{color:var(--ink2);max-width:70ch;margin:0 0 18px}
+.fig{position:relative}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--ink2);font:13px Inter,system-ui,sans-serif}
+svg .lab{fill:var(--ink)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:clamp(20px,3vw,40px)}
+.rows{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 4.6em;gap:10px;align-items:center;font-size:14px}
+.row .v{text-align:right;font-variant-numeric:tabular-nums}
+.track{position:relative;height:18px}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:0 4px 4px 0}
+.track i+i{top:4px;bottom:4px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2);margin:6px 0 12px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.zone{background:var(--zone)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;opacity:0;transition:opacity .1s;max-width:260px;z-index:9}
+ul{padding-left:1.2em;max-width:75ch}li{margin:6px 0}
+table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin-top:8px}th,td{padding:4px 10px;text-align:right;border-bottom:1px solid var(--rule)}th{color:var(--ink2);font-weight:600}td:first-child,th:first-child{text-align:left}
+code{font:14px ui-monospace,monospace;background:var(--zone);padding:1px 5px;border-radius:4px}
+.mini{font-size:13px;color:var(--ink2)}
+@media (prefers-reduced-motion:reduce){#tip{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="in">
+ <h1>A hardware budget monitor isolates the HI task {{hw_lat}} cycle after it overruns</h1>
+ <p>MC-RISCV in simulation: one RV32IM core runs the HI task and three LO bus masters hammer the same shared memory (latency {{LAT}} cycles). Alone, a HI job takes {{C0}} cycles and makes {{A}} shared accesses.</p>
+</div></header>
+
+<section class="kpis">
+ <div class="kpi"><b>{{hw_lat}} cycle</b><span>overrun → HI mode in hardware, vs <em>{{irq_lat}}</em> with a timer interrupt and <em>{{sw_lat_min}}–{{sw_lat_max}}</em> with polling</span></div>
+ <div class="kpi"><b>0%</b><span>monitoring overhead in hardware, vs <em>{{irq_ovh}}%</em> with an interrupt and <em>{{sw_ovh_min}}–{{sw_ovh_max}}%</em> with polling</span></div>
+ <div class="kpi"><b>{{held}} of {{total}}</b><span>configurations where the observed worst case stayed within the analytical bound</span></div>
+ <div class="kpi"><b>{{fp_starved}} of 3</b><span>LO masters that got zero accesses under fixed priority</span></div>
+</section>
+
+<section class="band"><div class="in">
+ <h2>One HI job, cycle by cycle: after the overrun, the bus belongs to the HI core</h2>
+ <p class="lede">Every bar is one shared-memory transfer. The shaded part is HI mode. Settings: MC arbitration, LO budget {{budget}} accesses per {{period}} cycles, optimistic HI budget C<sub>LO</sub> = {{CLO}} cycles. Without the monitor the job takes {{tl_none}} cycles; with it, {{tl_hw}}.</p>
+ <div class="key"><span><i style="background:var(--s1)"></i>HI core</span><span><i style="background:var(--s2)"></i>LO 1</span><span><i style="background:var(--s3)"></i>LO 2</span><span><i style="background:var(--s4)"></i>LO 3</span><span><i style="background:var(--hi)"></i>HI mode</span></div>
+ <div class="fig"><svg id="tl" aria-label="Bus timeline of one HI job without and with the hardware monitor"></svg></div>
+</div></section>
+
+<section class="band zone"><div class="in">
+ <h2>Fixed priority protects HI but starves LO; MC budgets let you pick the trade-off</h2>
+ <p class="lede">HI job slowdown over running alone: what we observed (solid) inside the worst case the analysis guarantees (light). The guarantee is the number you could certify.</p>
+ <div class="grid2">
+  <div>
+   <div class="key"><span><i style="background:var(--s1)"></i>observed worst case</span><span><i style="background:var(--bnd)"></i>guaranteed bound</span></div>
+   <div class="rows" id="pol"></div>
+  </div>
+  <div>
+   <div class="key"><span>Share of bus time used by LO masters</span></div>
+   <div class="rows" id="lobw"></div>
+   <div class="key" style="margin-top:22px"><span>Accesses per LO master over the run</span><span><i style="background:var(--s2)"></i>LO 1</span><span><i style="background:var(--s3)"></i>LO 2</span><span><i style="background:var(--s4)"></i>LO 3</span></div>
+   <div class="rows" id="share"></div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band"><div class="in grid2">
+ <div>
+  <h2>Hardware reacts in one cycle; an interrupt comes close, polling pays twice</h2>
+  <p class="lede">Polling software checks the clock every <i>k</i> samples: checking often reacts sooner but makes every job longer, even when it never overruns. A timer interrupt costs almost nothing and reacts in {{irq_lat}} cycles.</p>
+  <div class="fig"><svg id="mon" aria-label="Mode switch latency against monitoring overhead"></svg></div>
+ </div>
+ <div>
+  <h2>The earlier the budget, the shorter the HI job's worst case</h2>
+  <p class="lede">HI job worst case as C<sub>LO</sub> changes. Dashed: the analytical bound with the hardware monitor. Without a monitor, the bound stays at <span id="bn"></span> cycles.</p>
+  <div class="key"><span><i style="background:var(--ink2)"></i>no monitor</span><span><i style="background:var(--s1)"></i>hardware</span><span><i style="background:var(--s2)"></i>software, every 8</span><span><i style="background:var(--s3)"></i>software, interrupt</span></div>
+  <div class="fig"><svg id="clo" aria-label="HI job worst case against C_LO"></svg></div>
+ </div>
+</div></section>
+
+<section class="band zone"><div class="in">
+ <h2>When interrupts are masked, the software monitor waits; the hardware does not</h2>
+ <p class="lede">The HI job now processes its samples in blocks of <i>K</i> with interrupts disabled, as an RTOS critical section would. Same work, only the masking changes. C<sub>LO</sub> is swept from {{clo_min}} to {{clo_max}} cycles so the overrun lands at every point of a block; each point is the worst case over that sweep.</p>
+ <div class="grid2">
+  <div>
+   <div class="key"><span><i style="background:var(--s1)"></i>hardware</span><span><i style="background:var(--s3)"></i>software, interrupt</span><span><i style="background:var(--s3);opacity:.45"></i>software bound (dashed)</span></div>
+   <div class="fig"><svg id="critlat" aria-label="Overrun to HI mode latency against the longest masked section"></svg></div>
+  </div>
+  <div>
+   <div class="key"><span><i style="background:var(--s3)"></i>software, interrupt, unregulated LO</span><span><i style="background:var(--s4)"></i>software, interrupt, regulated LO</span><span><i style="background:var(--s1)"></i>hardware, both</span></div>
+   <div class="fig"><svg id="critleak" aria-label="LO accesses granted between the overrun and HI mode, against block size"></svg></div>
+  </div>
+ </div>
+ <p class="lede" style="margin-top:18px">The software monitor's delay follows the masked section: up to {{crit_sw_lat}} cycles (it levels off for the longest blocks because the job ends first), against {{crit_hw_lat}} for hardware at every block size. In that delay up to {{crit_leak}} LO accesses still get the bus; with hardware, none. In effect, the software monitor enforces a later C<sub>LO</sub> than the one it was given.</p>
+ <div class="grid2" style="margin-top:8px">
+  <div>
+   <h2 style="font-size:22px">With masked blocks of {{ck}} samples, software can only switch at block ends</h2>
+   <p class="lede">Regulated LO mode. With hardware the worst HI job follows C<sub>LO</sub> cycle by cycle ({{cc_hw1}} at {{clo_max}} down to {{cc_hw0}} at {{clo_min}}). With software it moves in steps: {{flat_v}} cycles for every C<sub>LO</sub> from {{flat_lo}} to {{flat_hi}}, so an earlier budget in that range buys nothing. Dashed: the bounds.</p>
+   <div class="key"><span><i style="background:var(--s1)"></i>hardware</span><span><i style="background:var(--s3)"></i>software, interrupt</span></div>
+   <div class="fig"><svg id="critclo" aria-label="HI job worst case against C_LO with masked blocks"></svg></div>
+  </div>
+  <div>
+   <h2 style="font-size:22px">How large the difference gets</h2>
+   <ul>
+    <li>Largest measured difference at the same C<sub>LO</sub>: {{gap_hw}} → {{gap_sw}} cycles (+{{gap_pct}}%), blocks of {{gap_k}}, C<sub>LO</sub> = {{gap_clo}}, {{gap_set}} LO mode.</li>
+    <li>Largest difference in the guarantee: {{bg_hw}} → {{bg_sw}} cycles, blocks of {{bg_k}}, C<sub>LO</sub> = {{bg_clo}}. The software bound must add the longest masked section to C<sub>LO</sub>; the hardware bound does not.</li>
+    <li>With unregulated LO mode the two bounds coincide: without a per-period LO budget, the analysis cannot use the switch time at all. The measured gap remains.</li>
+    <li>All {{crit_runs}} runs stayed within their bounds; the hardware switched in {{crit_hw_lat}} cycle in every one.</li>
+   </ul>
+  </div>
+ </div>
+ <details><summary class="mini">Table: every block size</summary>
+  <div style="overflow-x:auto"><table id="crittab"></table></div>
+ </details>
+</div></section>
+
+<section class="band"><div class="in">
+ <h2>What these results do not show yet</h2>
+ <ul>
+  <li>The measured gain from switching is modest here (job worst case {{tl_none}} → {{tl_hw}} cycles at C<sub>LO</sub> = {{CLO}}), because this LO budget already limits interference. The larger gain is in the guarantee: the bound drops as C<sub>LO</sub> drops.</li>
+  <li>Bounds are safe but loose: for RR the observed slowdown is far below the guaranteed {{rr_bound}}%.</li>
+  <li>Without critical sections, an interrupt-driven software monitor comes close: {{irq_lat}} vs {{hw_lat}} cycles, job worst case {{irq_job}} vs {{hw_job}}. The hardware's advantage is that its worst case does not depend on how long other code keeps interrupts off.</li>
+  <li>Critical sections here sit inside the HI task. Masking by other code on the core (drivers, other handlers, an RTOS) is the same mechanism but was not run.</li>
+  <li>LO masters are traffic generators, not cores, and there is one HI task with one access pattern.</li>
+  <li>Open problem: budget regulation that refills every budget in the same cycle can do worse than plain RR (MC B=1/P=25 in the chart above).</li>
+ </ul>
+ <p class="mini">Regenerate: <code>make results report</code> in MC-RISCV. Every run also checks the HI task's output.</p>
+</div></section>
+
+<div id="tip" role="tooltip"></div>
+<script>
+{
+const R = /*DATA*/null;
+const D = R.data;
+const tip = document.getElementById('tip');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const show = (e, h) => { tip.innerHTML = h; tip.style.opacity = 1;
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  tip.style.left = x + 'px'; tip.style.top = (e.clientY + 14) + 'px'; };
+const hide = () => tip.style.opacity = 0;
+const COL = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
+const WHO = ['HI core', 'LO 1', 'LO 2', 'LO 3'];
+
+/* ---------- timeline ---------- */
+function drawTL() {
+  const svg = document.getElementById('tl'), W = svg.clientWidth;
+  const left = 70, right = 10, rowH = 16, gap = 4, panelH = 4 * (rowH + gap), top = 22;
+  const span = Math.max(D.tl.none.len, D.tl.hw.len) + 20;
+  const x = c => left + (c + 10) / span * (W - left - right);
+  let s = '', y0 = 0;
+  [['Without monitor', D.tl.none], ['With hardware monitor', D.tl.hw]].forEach(([name, t]) => {
+    s += `<text class="lab" x="0" y="${y0 + 14}" font-weight="600">${name}</text>`;
+    const yb = y0 + top;
+    t.hi.forEach(([a, b]) => s += `<rect x="${x(a)}" y="${yb - 3}" width="${x(b) - x(a)}" height="${panelH + 2}" fill="var(--hi)"/>`);
+    for (let r = 0; r < 4; r++) s += `<text x="0" y="${yb + r * (rowH + gap) + 12}">${WHO[r]}</text>`;
+    t.segs.forEach(([a, b, o]) => {
+      const w = Math.max(x(b) - x(a) - 0.6, 0.8);
+      s += `<rect x="${x(a)}" y="${yb + o * (rowH + gap)}" width="${w}" height="${rowH}" fill="${COL[o]}"/>`;
+    });
+    const xc = x(D.CLO), xe = x(t.len);
+    s += `<line x1="${xc}" x2="${xc}" y1="${yb - 6}" y2="${yb + panelH}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+    s += `<line x1="${xe}" x2="${xe}" y1="${yb - 6}" y2="${yb + panelH}" stroke="var(--ink)" stroke-width="1.5"/>`;
+    s += `<text class="lab" x="${xc - 4}" y="${yb - 9}" text-anchor="end">C_LO overrun</text>`;
+    s += `<text class="lab" x="${Math.min(xe + 4, W - 4)}" y="${yb - 9}" text-anchor="${xe > W - 120 ? 'end' : 'start'}">job ends at ${t.len}</text>`;
+    y0 += top + panelH + 34;
+  });
+  const ya = y0 - 20;
+  for (let c = 0; c <= span; c += 500) {
+    s += `<text x="${x(c)}" y="${ya + 4}" text-anchor="middle">${c}</text>`;
+  }
+  s += `<text x="${W - right}" y="${ya + 22}" text-anchor="end">cycles since the job started</text>`;
+  s += `<rect id="tlhit" x="${left}" y="0" width="${W - left - right}" height="${ya - 12}" fill="transparent"/>`;
+  svg.setAttribute('height', ya + 28); svg.setAttribute('viewBox', `0 0 ${W} ${ya + 28}`);
+  svg.innerHTML = s;
+  const hit = svg.querySelector('#tlhit');
+  hit.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    const c = Math.round((px - left) / (W - left - right) * span - 10);
+    const t = py < top + panelH + 20 ? D.tl.none : D.tl.hw;
+    const seg = t.segs.find(([a, b]) => c >= a && c < b);
+    const inHi = t.hi.some(([a, b]) => c >= a && c < b);
+    show(e, `cycle ${c}<br>bus: ${seg ? WHO[seg[2]] : 'idle'}${inHi ? '<br>HI mode' : ''}`);
+  };
+  hit.onmouseleave = hide;
+}
+
+/* ---------- policy bars ---------- */
+function bars() {
+  const maxB = Math.max(...D.pol.map(p => p.bound));
+  document.getElementById('pol').innerHTML = D.pol.map(p => `
+    <div class="row" data-t="${esc(p.name)}: observed +${p.obs}% (${p.job} cycles), guaranteed +${p.bound}% (${p.bnd} cycles); longest single access ${p.acc} cycles">
+      <span>${esc(p.name)}</span>
+      <span class="track"><i style="width:${Math.max(p.bound / maxB * 100, .6)}%;background:var(--bnd)"></i><i style="width:${Math.max(p.obs / maxB * 100, .6)}%;background:var(--s1)"></i></span>
+      <span class="v">+${p.obs}%</span></div>`).join('');
+  document.getElementById('lobw').innerHTML = D.pol.map(p => `
+    <div class="row" data-t="${esc(p.name)}: LO masters used ${p.lo}% of bus time">
+      <span>${esc(p.name)}</span>
+      <span class="track"><i style="width:${Math.max(p.lo, .6)}%;background:var(--ink2)"></i></span>
+      <span class="v">${p.lo}%</span></div>`).join('');
+  const maxS = Math.max(...D.share.map(s => s.m[0] + s.m[1] + s.m[2]));
+  document.getElementById('share').innerHTML = D.share.map(s => `
+    <div class="row" data-t="${esc(s.name)}: LO 1 ${s.m[0]}, LO 2 ${s.m[1]}, LO 3 ${s.m[2]} accesses">
+      <span>${esc(s.name)}</span>
+      <span class="track" style="display:flex;gap:2px">${s.m.map((v, i) => `<b style="height:18px;width:${v / maxS * 100}%;background:${COL[i + 1]};border-radius:${i == 2 || !s.m[i + 1] ? '0 4px 4px 0' : '0'}"></b>`).join('')}</span>
+      <span class="v">${s.m.filter(v => v == 0).length ? s.m.filter(v => v == 0).length + ' starved' : 'all served'}</span></div>`).join('');
+  document.querySelectorAll('.row[data-t]').forEach(r => {
+    r.onmousemove = e => show(e, esc(r.dataset.t)); r.onmouseleave = hide; });
+}
+
+/* ---------- axes helper ---------- */
+function frame(svg, H, xr, yr, xl, yl, log) {
+  const W = svg.clientWidth, m = {l: 54, r: 14, t: 10, b: 42};
+  const X = v => m.l + (v - xr[0]) / (xr[1] - xr[0]) * (W - m.l - m.r);
+  const Y = log ? v => m.t + (1 - (Math.log10(v) - Math.log10(yr[0])) / (Math.log10(yr[1]) - Math.log10(yr[0]))) * (H - m.t - m.b)
+                : v => m.t + (1 - (v - yr[0]) / (yr[1] - yr[0])) * (H - m.t - m.b);
+  return {W, m, X, Y, H, axes(xt, yt) {
+    let s = '';
+    yt.forEach(v => s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`);
+    xt.forEach(v => s += `<text x="${X(v)}" y="${H - m.b + 18}" text-anchor="middle">${v}</text>`);
+    s += `<text x="${W - m.r}" y="${H - 4}" text-anchor="end">${xl}</text>`;
+    s += `<text x="${m.l}" y="${m.t - 0}" dy="-2">${yl}</text>`;
+    return s; }};
+}
+
+/* ---------- monitor scatter ---------- */
+function drawMon() {
+  const svg = document.getElementById('mon'), H = 300;
+  const pts = D.mon.filter(m => m.lat > 0);
+  const f = frame(svg, H, [-1, 21], [0.6, 2000], 'longer jobs from monitoring, %', 'overrun → HI mode, cycles (log)', true);
+  let s = f.axes([0, 5, 10, 15, 20], [1, 10, 100, 1000]);
+  pts.forEach((p, i) => {
+    const hw = p.name == 'Hardware', cx = f.X(p.ovh), cy = f.Y(p.lat);
+    const lab = hw ? 'hardware' : (p.k == 'irq' ? 'interrupt' : 'every ' + p.k);
+    const right = cx < f.W - 90;
+    const dy = ({'1': 16, '2': -10, '4': -10, '8': 20, '16': -10, '32': 4})[p.k] ?? 4;
+    s += `<circle cx="${cx}" cy="${cy}" r="6" fill="${hw ? 'var(--s1)' : (p.k == 'irq' ? 'var(--s3)' : 'var(--s2)')}" stroke="var(--bg)" stroke-width="2" data-t="${esc(p.name)}: ${p.lat} cycles to HI mode, jobs ${p.ovh}% longer, worst job ${p.job} cycles"/>`;
+    s += `<text class="lab" x="${cx + (right ? 10 : -10)}" y="${cy + dy}" text-anchor="${right ? 'start' : 'end'}">${lab}</text>`;
+  });
+  svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${f.W} ${H}`); svg.innerHTML = s;
+  svg.querySelectorAll('circle').forEach(c => { c.onmousemove = e => show(e, esc(c.dataset.t)); c.onmouseleave = hide; });
+}
+
+/* ---------- C_LO sweep lines ---------- */
+function drawClo() {
+  const svg = document.getElementById('clo'), H = 300, d = D.clo;
+  document.getElementById('bn').textContent = d[0].bnone;
+  const ys = d.flatMap(r => [r.none, r.hw, r.sw, r.irq, r.bhw]);
+  const y0 = Math.floor(Math.min(...ys, D.C0) / 250) * 250, y1 = Math.ceil(Math.max(...ys) / 250) * 250;
+  const f = frame(svg, H, [d[0].clo, d[d.length - 1].clo], [y0, y1], 'C_LO, cycles', 'HI job worst case, cycles');
+  const yt = []; for (let v = y0; v <= y1; v += 250) yt.push(v);
+  let s = f.axes(d.filter((r, i) => i % 3 == 0).map(r => r.clo), yt);
+  const line = (k, col, dash) => `<polyline fill="none" stroke="${col}" stroke-width="2" ${dash ? 'stroke-dasharray="6 4"' : ''} points="${d.map(r => f.X(r.clo) + ',' + f.Y(r[k])).join(' ')}"/>`;
+  s += line('bhw', 'var(--s1)', 1) + line('none', 'var(--ink2)') + line('sw', 'var(--s2)') + line('irq', 'var(--s3)') + line('hw', 'var(--s1)');
+  const last = d[0];
+  s += `<text class="lab" x="${f.X(last.clo) + 6}" y="${f.Y(last.bhw) - 8}">bound, hardware</text>`;
+  s += `<line id="xh" y1="${f.m.t}" y2="${H - f.m.b}" stroke="var(--ink2)" opacity="0"/>`;
+  s += `<rect id="clohit" x="${f.m.l}" y="0" width="${f.W - f.m.l - f.m.r}" height="${H - f.m.b}" fill="transparent"/>`;
+  svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${f.W} ${H}`); svg.innerHTML = s;
+  const xh = svg.querySelector('#xh'), hit = svg.querySelector('#clohit');
+  hit.onmousemove = e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const r = d.reduce((a, b) => Math.abs(f.X(b.clo) - px) < Math.abs(f.X(a.clo) - px) ? b : a);
+    xh.setAttribute('x1', f.X(r.clo)); xh.setAttribute('x2', f.X(r.clo)); xh.setAttribute('opacity', 1);
+    show(e, `C_LO ${r.clo}<br>no monitor ${r.none}<br>hardware ${r.hw} (bound ${r.bhw})<br>software, every 8: ${r.sw}<br>software, interrupt: ${r.irq}`);
+  };
+  hit.onmouseleave = () => { hide(); xh.setAttribute('opacity', 0); };
+}
+
+/* ---------- critical sections ---------- */
+function drawCritLat() {
+  const svg = document.getElementById('critlat'), H = 300;
+  const d = D.crit.filter(r => r.setting == 'regulated');
+  const xs = d.map(r => r.masked_max), ys = d.flatMap(r => [r.sw_lat, r.sw_lat_bound]);
+  const f = frame(svg, H, [Math.log10(20), Math.log10(8000)], [0.6, 10000], 'longest masked section in a job, cycles (log)', 'overrun → HI mode, cycles (log)', true);
+  const X = v => f.X(Math.log10(v));
+  let s = '';
+  [1, 10, 100, 1000, 10000].forEach(v => s += `<line x1="${f.m.l}" x2="${f.W - f.m.r}" y1="${f.Y(v)}" y2="${f.Y(v)}" stroke="var(--rule)"/><text x="${f.m.l - 6}" y="${f.Y(v) + 4}" text-anchor="end">${v}</text>`);
+  [30, 100, 300, 1000, 3000].forEach(v => s += `<text x="${X(v)}" y="${H - f.m.b + 18}" text-anchor="middle">${v}</text>`);
+  s += `<text x="${f.W - f.m.r}" y="${H - 4}" text-anchor="end">longest masked section in a job, cycles (log)</text><text x="${f.m.l}" y="${f.m.t}" dy="-2">overrun → HI mode, cycles (log)</text>`;
+  const pl = (k, col, dash) => `<polyline fill="none" stroke="${col}" stroke-width="2" ${dash ? 'stroke-dasharray="6 4"' : ''} points="${d.map(r => X(r.masked_max) + ',' + f.Y(Math.max(r[k], 1))).join(' ')}"/>`;
+  s += pl('sw_lat_bound', 'var(--s3)', 1) + pl('sw_lat', 'var(--s3)') + pl('hw_lat', 'var(--s1)');
+  d.forEach(r => {
+    s += `<circle cx="${X(r.masked_max)}" cy="${f.Y(r.sw_lat)}" r="5" fill="var(--s3)" stroke="var(--bg)" stroke-width="2" data-t="K = ${r.k} samples per block (masked up to ${r.masked_max} cycles): software ${r.sw_lat} cycles (bound ${r.sw_lat_bound}), hardware ${r.hw_lat}"/>`;
+    s += `<circle cx="${X(r.masked_max)}" cy="${f.Y(Math.max(r.hw_lat, 1))}" r="5" fill="var(--s1)" stroke="var(--bg)" stroke-width="2" data-t="K = ${r.k}: hardware ${r.hw_lat} cycle at every overrun"/>`;
+  });
+  const l = d[d.length - 1];
+  s += `<text class="lab" x="${X(l.masked_max) - 8}" y="${f.Y(1) - 10}" text-anchor="end">hardware: ${l.hw_lat} cycle</text>`;
+  svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${f.W} ${H}`); svg.innerHTML = s;
+  svg.querySelectorAll('circle').forEach(c => { c.onmousemove = e => show(e, esc(c.dataset.t)); c.onmouseleave = hide; });
+}
+function drawCritLeak() {
+  const svg = document.getElementById('critleak'), H = 300;
+  const ks = [...new Set(D.crit.map(r => r.k))];
+  const get = (st, k) => D.crit.find(r => r.setting == st && r.k == k);
+  const y1 = Math.ceil(Math.max(...D.crit.map(r => r.sw_leak)) / 50) * 50;
+  const f = frame(svg, H, [-0.5, ks.length - 0.5], [0, y1], 'samples per masked block, K', 'LO accesses after the overrun');
+  const yt = []; for (let v = 0; v <= y1; v += 50) yt.push(v);
+  let s = f.axes([], yt);
+  const bw = Math.min(14, (f.X(1) - f.X(0)) / 3 - 2);
+  ks.forEach((k, i) => {
+    s += `<text x="${f.X(i)}" y="${H - f.m.b + 18}" text-anchor="middle">${k}</text>`;
+    [['unregulated', 'var(--s3)', -1], ['regulated', 'var(--s4)', 0], ['hw', 'var(--s1)', 1]].forEach(([st, col, o]) => {
+      const r = st == 'hw' ? get('unregulated', k) : get(st, k);
+      const v = st == 'hw' ? Math.max(get('unregulated', k).hw_leak, get('regulated', k).hw_leak) : r.sw_leak;
+      const x = f.X(i) + o * (bw + 2) - bw / 2, y = f.Y(v), h = Math.max(f.Y(0) - y, 1.5);
+      s += `<path d="M${x},${f.Y(0)}v${-h + 4}q0,-4 4,-4h${bw - 8}q4,0 4,4v${h - 4}z" fill="${col}" data-t="K = ${k}, ${st == 'hw' ? 'hardware' : 'software, ' + st + ' LO'}: ${v} LO accesses between overrun and HI mode"/>`;
+      s += `<rect x="${x - 1}" y="${f.m.t}" width="${bw + 2}" height="${f.Y(0) - f.m.t}" fill="transparent" data-t="K = ${k}, ${st == 'hw' ? 'hardware' : 'software, ' + st + ' LO'}: ${v} LO accesses between overrun and HI mode"/>`;
+    });
+  });
+  svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${f.W} ${H}`); svg.innerHTML = s;
+  svg.querySelectorAll('[data-t]').forEach(c => { c.onmousemove = e => show(e, esc(c.dataset.t)); c.onmouseleave = hide; });
+}
+function critTable() {
+  const h = ['LO mode', 'K', 'masked max', 'switch HW', 'switch SW', 'SW bound', 'LO leak SW', 'job HW', 'job SW', 'bound HW', 'bound SW'];
+  document.getElementById('crittab').innerHTML = '<tr>' + h.map(x => `<th>${x}</th>`).join('') + '</tr>' +
+    D.crit.map(r => `<tr><td>${r.setting}</td><td>${r.k}</td><td>${r.masked_max}</td><td>${r.hw_lat}</td><td>${r.sw_lat}</td><td>${r.sw_lat_bound}</td><td>${r.sw_leak}</td><td>${r.hw_job}</td><td>${r.sw_job}</td><td>${r.bound_hw}</td><td>${r.bound_sw}</td></tr>`).join('');
+}
+
+function drawCritClo() {
+  const svg = document.getElementById('critclo'), H = 300, d = D.critclo;
+  const ys = d.flatMap(r => [r.hw, r.sw, r.bhw, r.bsw]);
+  const y0 = Math.floor(Math.min(...ys) / 500) * 500, y1 = Math.ceil(Math.max(...ys) / 500) * 500;
+  const f = frame(svg, H, [d[0].clo, d[d.length - 1].clo], [y0, y1], 'C_LO, cycles', 'HI job worst case, cycles');
+  const yt = []; for (let v = y0; v <= y1; v += 500) yt.push(v);
+  let s = f.axes(d.filter((r, i) => i % 5 == 0).map(r => r.clo), yt);
+  const line = (k, col, dash) => `<polyline fill="none" stroke="${col}" stroke-width="2" ${dash ? 'stroke-dasharray="6 4"' : ''} points="${d.map(r => f.X(r.clo) + ',' + f.Y(r[k])).join(' ')}"/>`;
+  s += line('bsw', 'var(--s3)', 1) + line('bhw', 'var(--s1)', 1) + line('sw', 'var(--s3)') + line('hw', 'var(--s1)');
+  s += `<line id="xh2" y1="${f.m.t}" y2="${H - f.m.b}" stroke="var(--ink2)" opacity="0"/>`;
+  s += `<rect id="cchit" x="${f.m.l}" y="0" width="${f.W - f.m.l - f.m.r}" height="${H - f.m.b}" fill="transparent"/>`;
+  svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${f.W} ${H}`); svg.innerHTML = s;
+  const xh = svg.querySelector('#xh2'), hit = svg.querySelector('#cchit');
+  hit.onmousemove = e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const r = d.reduce((a, b) => Math.abs(f.X(b.clo) - px) < Math.abs(f.X(a.clo) - px) ? b : a);
+    xh.setAttribute('x1', f.X(r.clo)); xh.setAttribute('x2', f.X(r.clo)); xh.setAttribute('opacity', 1);
+    show(e, `C_LO ${r.clo}<br>hardware ${r.hw} (bound ${r.bhw})<br>software, interrupt ${r.sw} (bound ${r.bsw})`);
+  };
+  hit.onmouseleave = () => { hide(); xh.setAttribute('opacity', 0); };
+}
+
+bars(); critTable();
+const draw = () => { drawTL(); drawMon(); drawClo(); drawCritLat(); drawCritLeak(); drawCritClo(); };
+const ro = new ResizeObserver(draw);
+ro.observe(document.body);
+}
+</script>
+</body>
+</html>

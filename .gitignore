@@ -1,0 +1,11 @@
+# build outputs (every script writes here)
+build/
+# generated program images and side tables
+*.hex
+*.st
+# experiment outputs (scripts/*.py write them)
+results/
+# editor / OS
+*.swp
+.DS_Store
+__pycache__/
