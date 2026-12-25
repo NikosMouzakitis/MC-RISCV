@@ -66,6 +66,7 @@ module mc_fpga_top #(
             c_policy <= 0; c_period <= 100; c_budget <= 4; c_mode <= 0; c_defer <= 0;
             c_clo <= 32'h7fffffff; c_bmcfg <= 0; c_lapred <= 0; c_credit <= 0; c_pace <= 0;
             c_lo <= 14; c_gap <= 0; c_hibudget <= 0;
+        // paddr[9] is not decoded: the host must not write to the read-only words from 0x80200 on (mc_host.c does not)
         end else if (wr && paddr[19] && paddr[8] == 1'b0) begin
             case (paddr[7:0])
                 8'h00: run <= pwdata[0];

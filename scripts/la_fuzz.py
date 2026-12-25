@@ -25,6 +25,8 @@ CORE, L_, N, S0 = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[
 IBEX, MUT = CORE == "ibex", os.environ.get("MUT", "")
 SIM = f"build/vl_l{'i' if IBEX else ''}/lat{L_}/tb"
 OUT = os.environ.get("OUTSIDE", "1") == "1"                       # lookahead enforced outside the job too
+if os.environ.get("SIMDIR"): SIM = SIM.replace("build/", os.environ["SIMDIR"] + "/", 1)
+ACR = os.environ.get("AIPCR") == "1"                         # also AIP under the credit, without and with LA-ST+irq
 SIM2 = f"build/vl{'_ibex' if IBEX else ''}/lat{L_}/tb"          # with LA2 (its tree of 2^L - 1 instructions)
 B, T = f"build/fuzz1/{CORE}{L_}{MUT}", "riscv64-unknown-elf"
 os.makedirs(B, exist_ok=True)
@@ -123,6 +125,8 @@ def one(seed):
          "credit": LA + [f"+CREDIT={X}", "+LAPRED=3"], "fp": ["+POLICY=1"]}
     if OUT:
         for p in ("st", "irq", "la1"): P[p] = P[p] + ["+LAOUT=1"]
+    if ACR:
+        for j in (1, 2): P[f"acr{j}"] = P["credit"] + ["+AIP=2", f"+AIPM={L_ + 1}", "+PRED=16", f"+AIPCR={j}"]
     if os.path.exists(SIM2) and L_ <= 4 and not OUT: P["la2"] = LA + ["+CREDIT=0", "+LAPRED=1"]
     r = {}
     for p, a in P.items():
@@ -133,8 +137,10 @@ def one(seed):
         if r[p]["halted"] != "1" or r[p]["jobs"] != "1": why.append(f"{p} did not end")
         if I(p, "unsound"): why.append(f"{p} broken promise {r[p]['unsound']}")
         if p in ("st", "irq", "la1", "la2") and any(r[p][k] != a[k] for k in ("cycles", "job_max", "exit", "crc", "irqs")): why.append(f"{p} not as alone: {r[p]['job_max']} / {a['job_max']}")
-    if I("credit", "stall_max") > max(X - 1, L_ - 1): why.append(f"credit {X}: waited {r['credit']['stall_max']}")
-    for p in ("credit", "fp"):
+    CR = [p for p in ("credit", "acr1", "acr2") if p in r]
+    for p in CR:
+        if I(p, "stall_max") > max(X - 1, L_ - 1): why.append(f"{p} {X}: waited {r[p]['stall_max']}")
+    for p in CR + ["fp"]:
         if irq == "off" and (I(p, "job_max") != I("alone", "job_max") + I(p, "stall_max") or r[p]["exit"] != a["exit"]): why.append(f"{p}: job is not alone + waiting")
     if not why:
         for e in ("s", "elf", "bin", "hex", "st"): os.remove(f"{b}.{e}")
@@ -147,7 +153,7 @@ if __name__ == "__main__":
     for r in bad[:6]: print("BAD", r[:3])
     row = dict(core=CORE, L=L_, mutant=MUT, seed0=S0, programs=N, cycles=sum(r[3] for r in R), accesses=sum(r[4] for r in R), interrupts=sum(r[8] for r in R), quiet_pct=round(sum(r[5] for r in R) / N), lo_accesses=sum(r[6] for r in R),
                fp_delays=sum(r[7] for r in R), with_irq=sum(r[1] != "off" for r in R), failed=len(bad), broken=sum("broken" in " ".join(r[2]) for r in bad))
-    os.makedirs("results", exist_ok=True); f = f"results/fuzz{'' if OUT else '_inside'}.csv"
+    os.makedirs("results", exist_ok=True); f = f"results/fuzz{'_acr' if ACR else '' if OUT else '_inside'}.csv"
     old = [r for r in csv.DictReader(open(f))] if os.path.exists(f) else []
     old = [r for r in old if (r["core"], r["L"], r["mutant"], r["seed0"]) != (CORE, str(L_), MUT, str(S0))] + [row]
     with open(f, "w", newline="") as h: w = csv.DictWriter(h, fieldnames=row.keys()); w.writeheader(); w.writerows(old)

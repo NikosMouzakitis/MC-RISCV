@@ -118,6 +118,7 @@ defaults, is at the top of `tb/tb_mc_soc.v`; the main ones:
 | `STAB` | side table image from `scripts/side_table.py` |
 | `LAOUT` | enforce the lookahead between the jobs too, from reset on |
 | `AIP`, `AIPM`, `PRED` | access interval prediction instead of the lookahead: mode, margin, idle timeout |
+| `AIPCR` | with `AIP` and a `CREDIT`: 1 prediction only while credit is left, 2 the same plus lookahead grants, which need no credit |
 | `LOHEX` | program of the LO core (models with an LO core) |
 | `COMMIT`, `PCTRACE`, `TRACE` | instruction, per-cycle and bus traces |
 
@@ -216,6 +217,7 @@ python3 scripts/compare_run.py pol sc 4                       # three traffic ge
 SLACKS="2 5 10 20" python3 scripts/compare_run.py pol sc 4    # the same for four slacks
 python3 scripts/compare_run.py pol ibex 4                     # Ibex; also with L = 8 and 16
 python3 scripts/lo_build.py ../tacle-bench adpcm_enc sha ndes fir2dim    # programs of the LO core
+CFGS="aipcr aipcr_la" SLACKS="2 5 10" SUFFIX=_aipcr python3 scripts/compare_run.py pol sc 4   # prediction under the same credit, without and with lookahead
 python3 scripts/compare_run.py lo sc 4                        # a real LO program instead -> results/lo_sc_L4.csv
 ```
 
@@ -231,6 +233,7 @@ the script. AIP may delay a job (that is its result, not a failure).
 python3 scripts/irq_la.py                       # every interrupt build of steps 1, 2 and 5 -> results/irq_la.csv
 python3 scripts/la_fuzz.py sc 4 500 1000        # 500 random programs, seeds from 1000      -> results/fuzz.csv
 python3 scripts/la_fuzz.py ibex 8 500 2000
+AIPCR=1 python3 scripts/la_fuzz.py sc 4 300 7000   # also prediction under the credit        -> results/fuzz_acr.csv
 MUT=short python3 scripts/la_fuzz.py sc 4 30    # side tables one instruction too short: must be found
 MUT=handler python3 scripts/la_fuzz.py sc 4 30  # every handler called quiet: must be found
 ```

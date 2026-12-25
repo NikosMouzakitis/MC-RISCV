@@ -88,10 +88,10 @@ module tb_mc_soc;
     // ---------------- bus monitor: latency of every access ----------------
     // latency = cycles from the first cycle a master requests to its ack,
     // inclusive. With no contention a core access takes LAT + 1.
-    integer acc[0:N-1], lat_sum[0:N-1], lat_max[0:N-1], lat_min[0:N-1];
-    integer start[0:N-1], open[0:N-1];
-    integer cyc = 0, m;
-    reg [63:0] cyc64 = 0, maxcyc64;   // run length: may exceed 2^31 (cyc wraps; only differences of cyc are used)
+    integer acc[0:N-1], lat_max[0:N-1], lat_min[0:N-1], open[0:N-1], m;
+    reg signed [63:0] lat_sum[0:N-1], start[0:N-1];
+    reg signed [63:0] cyc = 0;        // 64 bits, like every time stamp taken from it: a run may exceed 2^31 cycles
+    reg [63:0] cyc64 = 0, maxcyc64;   // run length
     always @(negedge clk) if (!reset) begin
         for (m = 0; m < N; m = m + 1) begin
             if (open[m] && dut.b_ack[m]) begin
@@ -112,7 +112,8 @@ module tb_mc_soc;
     // sw_lat    : t_ovr -> first cycle the arbiter is in HI mode
     // iso_lat   : t_ovr -> first cycle in HI mode with no LO transfer on the bus
     //             (= HI task fully isolated from here on)
-    integer ovr = 0, t_ovr = -1, sw_lat_max = -1, iso_lat_max = -1, lo_in_hi = 0;
+    reg signed [63:0] t_ovr = -1;
+    integer ovr = 0, sw_lat_max = -1, iso_lat_max = -1, lo_in_hi = 0;
     integer switches = 0, got_mode, got_iso;
     reg mode_q = 0;
     wire lo_on_bus = dut.lo_on_bus;
@@ -201,7 +202,8 @@ module tb_mc_soc;
     // interrupt handlers inside HI jobs: cycles from the interrupt (the
     // cancelled instruction's cycle) to the handler's mret, inclusive, and the
     // HI shared accesses completed meanwhile; maxima over the run
-    integer isr_t0 = -1, isr_acc0 = 0, isr_cyc_max = 0, isr_acc_max = 0;
+    reg signed [63:0] isr_t0 = -1;    // -1: no handler is running
+    integer isr_acc0 = 0, isr_cyc_max = 0, isr_acc_max = 0;
 `ifndef IBEX_CORE
     always @(negedge clk) if (!reset && dut.bm_running) begin
         if (isr_t0 < 0 && dut.cpu.take_irq) begin isr_t0 = cyc; isr_acc0 = acc[0]; end
@@ -261,6 +263,8 @@ module tb_mc_soc;
     integer oracle_n = 0, unsound_n = 0;
     reg [63:0] req_hist = 0, run_hist = 0, quiet_hist = 0;
     reg [31:0] pc_h [0:7]; reg [4:0] dbg_h [0:7];
+    // with +AIPCR the claim checked is the lookahead's: AIP's own grants are only predictions
+    wire q_chk = dut.aip_cr != 2'd0 ? dut.hi_quiet_la : dut.hi_quiet;
     reg unsound_dbg; initial unsound_dbg = $test$plusargs("UNSDBG");
     reg     run_q2 = 0;
     // +ACCTRACE=<file>: one line "job,cycle,addr" per cycle in which the HI core
@@ -280,7 +284,7 @@ module tb_mc_soc;
             run_n = run_n + 1;
             req_hist = {req_hist[62:0], dut.b_req[0]};
             run_hist = {run_hist[62:0], 1'b1};
-            quiet_hist = {quiet_hist[62:0], dut.hi_quiet};
+            quiet_hist = {quiet_hist[62:0], q_chk};
             if (run_hist[LAT-1] && (req_hist & ((64'd1 << LAT) - 1)) == 0) oracle_n = oracle_n + 1;
             if (run_hist[LAT-1] && quiet_hist[LAT-1] && (req_hist & ((64'd1 << LAT) - 1)) != 0) begin
                 unsound_n = unsound_n + 1;
@@ -296,7 +300,7 @@ module tb_mc_soc;
                         dut.cpu.u_top.u_ibex_core.instr_new_id, dut.cpu.u_top.u_ibex_core.id_in_ready,
                         dut.cpu.u_top.u_ibex_core.instr_id_done};
 `endif
-            if (dut.hi_quiet) quiet_n = quiet_n + 1;
+            if (q_chk) quiet_n = quiet_n + 1;
             if (dut.bm_lo_free && (dut.b_gnt & 4'b1110) != 0) lo_free_n = lo_free_n + 1;
             for (m = 1; m < N; m = m + 1) begin
                 if (dut.b_req[m] && !dut.b_gnt[m]) begin
@@ -385,6 +389,7 @@ module tb_mc_soc;
             dut.aip_on = 1'b1; dut.aip_mode = aipv[1:0];
             if ($value$plusargs("AIPM=%d", aipv)) dut.aip_margin = aipv[15:0];
             if ($value$plusargs("PRED=%d", aipv)) dut.aip_timeout = aipv[15:0];
+            if ($value$plusargs("AIPCR=%d", aipv)) dut.aip_cr = aipv[1:0];   // 1: AIP while credit is left, 2: and the lookahead
         end
         for (m = 1; m < N; m = m + 1) lw[m] = 0;
         for (m = 0; m < N; m = m + 1) begin

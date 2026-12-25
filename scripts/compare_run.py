@@ -6,6 +6,7 @@ usage: python3 scripts/compare_run.py pol <sc|ibex> <L> [program ...]   -> resul
 env: JOBS (14), SLACKS ("5"; percent, also "2 5 10 20"), LO_PROGS
      COMPARE_B: folder for the tables and keep.jsonl (build/compare); a second run at the same time needs its own
      OUTSIDE=0: the first design, lookahead alone and AIP enforced only inside the jobs (1: always)
+     CFGS="aipcr aipcr_la": only these configurations; SIMDIR=folder: simulators from there; SUFFIX: of the result file
      KEEP=1: every finished run is stored at once in build/compare/keep.jsonl and not repeated after an
      interruption, as long as the simulator, the programs, the table and the settings are the same
 
@@ -18,6 +19,7 @@ Configurations (one row each; slack 0 = does not depend on C_HI):
   aip       access interval prediction, table of the last two gaps, margin L + 1 (rtl/aip.v)
   aip16     the same, or no HI request for 16 cycles
   la1, la   lookahead only (straight line / side table)
+  aipcr, aipcr_la   only with CFGS: aip16 that admits only while credit is left, without / with LA-ST
   credit, credit_la, amc, amc_la   at C_HI = (1 + slack) C0, without / with LA-ST
 Checked in every run: the program's own check; job minus its waiting cycles = alone;
 la*: job = C0 and no broken promise and the whole run, from
@@ -31,10 +33,13 @@ import release_check
 
 PH, CORE, L = sys.argv[1], sys.argv[2], int(sys.argv[3]); ONLY = sys.argv[4:]
 os.environ["TACLE_LAT"] = str(L)
+SD = os.environ.get("SIMDIR", "")                   # simulators of another build folder (make B=<folder> ...), for all runs
+NEW = os.environ.get("CFGS", "").split()            # only these configurations
 NLO = 3 if PH == "pol" else 1
 OUT = os.environ.get("OUTSIDE", "1") == "1"         # lookahead alone and AIP are enforced outside the jobs too
 OUTC = ("la", "la1", "aip", "aip16") if OUT else ()
 SIM = f"build/vl_l{'c' if PH == 'lo' else ''}{'i' if CORE == 'ibex' else ''}/lat{L}/tb"
+if SD: SIM = SIM.replace("build/", SD + "/", 1)
 SLACKS = [int(s) for s in os.environ.get("SLACKS", "5").split()]
 LOP = os.environ.get("LO_PROGS", "adpcm_enc sha ndes fir2dim").split() if PH == "lo" else [""]
 UB = ("fft", "cjpeg_transupp")                       # own check depends on the platform (tacle_run.py)
@@ -126,7 +131,9 @@ def cfgs(c0, A):
         if PH == "pol":
             c[("amc", s)] = dict(**LA, **k)
             c[("amc_la", s)] = dict(**LA, **dict(k, bmcfg=k.get("bmcfg", 0) | 8), lapred=2)
-    return c
+        if NEW:                                       # AIP-16 only while credit is left; the same and LA-ST
+            for j, w in ((1, "aipcr"), (2, "aipcr_la")): c[(w, s)] = dict(**LA, bmcfg=12, credit=X, lapred=2, aip=2, aipm=L + 1, pred=16, aipcr=j)
+    return {k: v for k, v in c.items() if not NEW or k[0] in NEW}
 
 
 with ThreadPoolExecutor(int(os.environ.get("JOBS", "14"))) as ex:
@@ -162,8 +169,9 @@ for (n, lo, (cfg, s), kw), r in zip(J, R):
             if ok and max(ds) >= job - c0: print("RELEASE", n, lo, cfg, "delay of each job", ds)
             else: why.append(f"not alone: {job - c0}, promises {r['unsound']} {reason}")
         if cfg in ("la", "la1") and OUT and r["cycles"] != al[n]["cycles"]: why.append(f"whole run {r['cycles']} != alone {al[n]['cycles']}")
-        if cfg.endswith("_la") and r["unsound"]: why.append("broken promise")
+        if (cfg.endswith("_la") or cfg == "aipcr") and r["unsound"]: why.append("broken promise")
         if s and job > int(c0 * (1 + s / 100)): why.append("C_HI missed")
+        if cfg.startswith(("credit", "aipcr")) and st > max(int(c0 * s / 100) - 1, L - 1): why.append("over the credit")
         if cfg[:2] in ("fp", "ai") and st > A * (L - 1): why.append("over A(L-1)")
         if cfg == "rr" and st > NLO * A * L: why.append("over the RR bound")
         if r["lc"] and r["lc"]["bad"]: why.append("LO program check")
@@ -171,7 +179,8 @@ for (n, lo, (cfg, s), kw), r in zip(J, R):
     rows.append(dict(group=groups[n], name=n, lo_prog=lo, cfg=cfg, slack=s, c0=c0, acc=A, job=r.get("job_max", -1), stall=r.get("stall_max", -1), lo=r.get("lo_job", -1), wrong=r.get("unsound", -1), quiet=r.get("quiet_pct", -1), oracle="",
                      lo_run=r["lc"].get("run_job", ""), lo_stall=r["lc"].get("stall_job", ""), violations=len(why), lo_outside=outside(r)))
 rows.sort(key=lambda r: names.index(r["name"]))
-f = f"results/{PH}_{CORE}_L{L}{'_part' if ONLY else ''}.csv"
+SFX = os.environ.get("SUFFIX", "_part" if ONLY else "")
+f = f"results/{PH}_{CORE}_L{L}{SFX}.csv"
 with open(f, "w", newline="") as h:
     w = csv.DictWriter(h, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)
 print(f"{f}: {len(names)} programs, {len(J) + len(al)} runs, violations {bad}"); print("CHECK", "FAIL" if bad else "OK")

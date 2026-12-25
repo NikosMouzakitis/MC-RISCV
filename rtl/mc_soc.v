@@ -250,12 +250,14 @@ module mc_soc #(
                       init_la_pred == 2'd2 ? hi_quiet3 :
                       init_la_pred == 2'd1 ? hi_quiet2 : hi_quiet1);
 
+    wire bm_lo_block, bm_lo_free, bm_la_mode, bm_running;
     // ---- access interval prediction instead of the lookahead (baseline, aip.v;
     //      simulation only, off by default: the testbench sets aip_on, +AIP / +PRED) ----
     // It drives the same signal as the lookahead, so the arbiter and the monitor treat
     // both alike and `unsound` in the testbench counts its wrong predictions.
 `ifdef FPGA
     assign hi_quiet = hi_quiet_la;
+    wire       lo_block_x = bm_lo_block;
 `else
     reg        aip_on;
     reg [1:0]  aip_mode;
@@ -264,7 +266,15 @@ module mc_soc #(
     wire aip_ok;
     aip pred(.clk(clk), .reset(reset), .mode(aip_mode), .margin(aip_margin), .timeout(aip_timeout),
         .hit(b_req[0]), .ok(aip_ok));
-    assign hi_quiet = aip_on ? aip_ok : hi_quiet_la;
+    // AIP under the interference credit (+AIPCR, with CREDIT and LOOKAHEAD set in the monitor's CFG):
+    // inside a job an LO access is granted only where the prediction says so AND credit is left, so the
+    // waiting of the job is bounded like with the credit alone; aip_cr = 2 adds the grants of the
+    // lookahead, which need no credit. Outside the jobs LO is free, as with the credit alone.
+    reg [1:0]  aip_cr;
+    initial aip_cr = 2'd0;
+    assign hi_quiet = aip_cr != 2'd0 ? (aip_ok & ~bm_lo_block) | (aip_cr[1] & hi_quiet_la) :
+                      aip_on ? aip_ok : hi_quiet_la;
+    wire       lo_block_x = bm_lo_block | (aip_cr != 2'd0 & bm_running);
 `endif
 
     wire is_shared;
@@ -342,7 +352,7 @@ module mc_soc #(
     wire            mode_set, mode_clr, mode;
     wire            sw_mode_set, sw_mode_clr;     // from software (mc_regs)
     wire            bm_mode_set, bm_mode_clr;     // from the budget monitor
-    wire            bm_overrun, bm_running;
+    wire            bm_overrun;
     wire [31:0]     mcreg_rdata, bm_rdata;
     assign mode_set = sw_mode_set | bm_mode_set;
     assign mode_clr = (sw_mode_clr | bm_mode_clr) & ~mode_set;
@@ -358,7 +368,6 @@ module mc_soc #(
     );
 
     // ---- hardware budget monitor ----
-    wire bm_lo_block, bm_lo_free, bm_la_mode;
     budget_monitor #(.MARGIN(LAT + 1)) bmon(
         .clk(clk), .reset(reset),
         .sel(is_bmon), .we(dmem_we), .addr(dmem_addr[7:0]),
@@ -450,7 +459,7 @@ module mc_soc #(
         .req(b_req), .addr(b_addr), .we(b_we), .wdata(b_wdata), .be(b_be),
         .gnt(b_gnt), .ack(b_ack), .rdata(b_rdata),
         .cfg_policy(cfg_policy), .cfg_crit(cfg_crit), .cfg_period(cfg_period),
-        .cfg_budget(cfg_budget), .cfg_defer(init_defer), .lo_block(bm_lo_block),
+        .cfg_budget(cfg_budget), .cfg_defer(init_defer), .lo_block(lo_block_x),
         .la_mode(bm_la_mode), .mode_set(mode_set), .mode_clr(mode_clr), .mode(mode_x),
         .lo_free_bank(bm_lo_free),
         .lock({N{1'b0}}), .req_en({NB*N{1'b1}}),
