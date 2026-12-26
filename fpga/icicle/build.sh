@@ -10,13 +10,16 @@
 #   IBEX=1       the SoC with Ibex as the HI core (build/icicle_ibex): its sources
 #                as one file (scripts/fpga_flatten.py, from the file list of the
 #                checked build build/vl_fpga_ibex_cdc/lat4, which must exist; VFILES=another list)
+#   STFULL=1     both table entries read at the rising clock edge (rtl/fpga/fpga_local_mem.v)
+#   MC_FREQ      clock of the SoC in MHz (default 25)
+#   BUILD=dir    another build directory
 # Output: build/icicle/ (project in build/icicle/ref/BASE_DESIGN_*),
 #   logs build/icicle/ref.log and build/icicle/mc.log, FlashPro Express job
 #   build/icicle/job/MC_RISCV_ICICLE.job (fabric + sNVM only: the eNVM and
 #   with it the Hart Software Services on the board are left untouched).
 set -e
 R=$(pwd)
-if [ "${IBEX:-0}" = 1 ]; then B=$R/build/icicle_ibex; else B=$R/build/icicle; fi
+B=${BUILD:+$R/$BUILD}; B=${B:-$R/build/icicle$([ "${IBEX:-0}" = 1 ] && echo _ibex)}
 REF=${ICICLE_REF:?set ICICLE_REF to a clone of https://github.com/polarfire-soc/icicle-kit-reference-design}
 LIBERO=${LIBERO:-/usr/local/microchip/Libero_SoC_2026.1/Libero_SoC/Designer/bin/libero}
 export LM_LICENSE_FILE=${LM_LICENSE_FILE:-1702@$(hostname)}
@@ -38,6 +41,10 @@ else
     for f in $(make -s print-rtl-fpga) rtl/fpga/mc_apb_cdc.v; do
         { echo '`define FPGA'; cat "$f"; } > "$B/src/$(basename "$f")"
     done
+fi
+
+if [ "${STFULL:-0}" = 1 ]; then
+    for f in "$B"/src/*; do { echo '`define ST_FULL'; cat "$f"; } > "$f.tmp"; mv "$f.tmp" "$f"; done
 fi
 
 # 1. the reference design, as the board's own: production die, Linux MSS

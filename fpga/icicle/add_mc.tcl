@@ -1,7 +1,7 @@
 # add_mc.tcl -- run by build.sh after the Icicle reference design has been
 # generated: adds the MC-RISCV SoC (mc_apb_cdc around mc_fpga_top) as an APB
 # target on FIC3 at 0x4100_0000 (slot 1 of FIC_3_0x4xxx_xxxx, 16 MB, the SoC
-# decodes the low 20 address bits), clocks it from its own CCC at 25 MHz
+# decodes the low 20 address bits), clocks it from its own CCC at MC_FREQ MHz, default 25
 # (the SoC meets timing up to about 39 MHz; FIC3 runs at 50 MHz and the
 # crossing is in mc_apb_cdc), then runs synthesis, place and route, timing
 # and programming data, and exports a FlashPro Express job for the fabric
@@ -9,6 +9,7 @@
 set root  $::env(MC_ROOT)
 set build $::env(MC_BUILD)
 set ref   "$build/ref"
+set freq  [expr {[info exists ::env(MC_FREQ)] ? $::env(MC_FREQ) : 25}]
 set top   {MC_RISCV_ICICLE}
 cd $ref
 source ./script_support/additional_configurations/functions.tcl
@@ -33,15 +34,15 @@ hdl_core_add_bif -hdl_core_name {mc_apb_cdc} -bif_definition {APB:AMBA:AMBA2:sla
 "PSLVERR:pslverr" \
 "PSELx:psel" }
 
-# ---------------- its clock: 25 MHz from the board's 50 MHz reference ----------------
-create_and_configure_core -download_core -core_vlnv {Actel:SgCore:PF_CCC:*} -component_name {MC_CCC} -params {\
+# ---------------- its clock, from the board's 50 MHz reference ----------------
+create_and_configure_core -download_core -core_vlnv {Actel:SgCore:PF_CCC:*} -component_name {MC_CCC} -params [subst {\
 "PLL_IN_FREQ_0:50" \
 "GL0_0_IS_USED:true" \
-"GL0_0_OUT_FREQ:25" \
+"GL0_0_OUT_FREQ:$freq" \
 "GL0_0_FABCLK_USED:true" \
 "GL1_0_IS_USED:false" \
 "GL2_0_IS_USED:false" \
-"GL3_0_IS_USED:false" }
+"GL3_0_IS_USED:false" }]
 
 set sd_name {CLOCKS_AND_RESETS}
 open_smartdesign -sd_name $sd_name

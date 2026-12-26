@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MC_BASE   0x41000000UL
@@ -97,12 +98,17 @@ static void drain(int show) {
     }
 }
 
+static double wall;                                    /* run time of the last run in seconds, by the clock of Linux */
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + 1e-9 * t.tv_nsec; }
+
 static void run_it(int show) {
+    double t0 = now();
     wr(0x80000, 1);
     while (!(rd(0x80004) & 4)) {
         drain(show);
         usleep(200);
     }
+    wall = now() - t0;
     drain(show);
     fflush(stdout);
 }
@@ -136,6 +142,7 @@ int main(int argc, char **argv) {
     unsigned long long cycles = ((unsigned long long)c[1] << 32) | c[0];
     printf("\n---- %s after %llu cycles, exit code %u ----\n", (status & 1) ? "halted" : "TIMEOUT", cycles, exitc);
     if (status & 8) printf("WARNING: console overflow\n");
+    printf("WALL seconds=%.6f mhz=%.3f\n", wall, cycles / wall / 1e6);   /* the clock of the SoC, measured */
     printf("RESULT lat=%d policy=%lld period=%lld budget=%lld mode=%lld lo=%lld gap=%lld halted=%u exit=%u "
            "cycles=%llu jobs=%u job_min=%u job_max=%u hi_lat_max=%u lo_acc=%u job_acc=%u clo=%lld bmcfg=%lld "
            "ovr=%u switches=%u irqs=%u irq_lat_max=%u credit=%lld pace=%lld lo_job=%u lo_job_min=%u "

@@ -213,17 +213,25 @@ also with LA-ST:
 
 ```bash
 make vsim-compare
-python3 scripts/compare_run.py pol sc 4                       # three traffic generators, 5% slack -> results/pol_sc_L4.csv
-SLACKS="2 5 10 20" python3 scripts/compare_run.py pol sc 4    # the same for four slacks
-python3 scripts/compare_run.py pol ibex 4                     # Ibex; also with L = 8 and 16
-python3 scripts/lo_build.py ../tacle-bench adpcm_enc sha ndes fir2dim    # programs of the LO core
-CFGS="aipcr aipcr_la" SLACKS="2 5 10" SUFFIX=_aipcr python3 scripts/compare_run.py pol sc 4   # prediction under the same credit, without and with lookahead
-python3 scripts/compare_run.py lo sc 4                        # a real LO program instead -> results/lo_sc_L4.csv
+for core in sc ibex; do
+  # three traffic generators, L = 4, slacks of 2, 5, 10 and 20% -> results/pol_<core>_L4.csv
+  SLACKS="2 5 10 20" python3 scripts/compare_run.py pol $core 4
+  # slower memories, 5% slack -> results/pol_<core>_L8.csv, ..._L16.csv
+  python3 scripts/compare_run.py pol $core 8
+  python3 scripts/compare_run.py pol $core 16
+  # prediction under the same credit, without and with lookahead -> results/pol_<core>_L4_aipcr.csv
+  CFGS="aipcr aipcr_la" SLACKS="2 5 10" SUFFIX=_aipcr python3 scripts/compare_run.py pol $core 4
+done
+# real LO programs instead of the generators -> results/lo_<core>_L4.csv
+python3 scripts/lo_build.py ../tacle-bench adpcm_enc sha ndes fir2dim
+python3 scripts/compare_run.py lo sc 4
+python3 scripts/compare_run.py lo ibex 4
 ```
 
 Each run is checked: the program's own result, the bound of its protection, and for
 lookahead alone the same cycles as in isolation, job by job and for the whole run. The
-last line is `CHECK OK` or `CHECK FAIL`. `KEEP=1` stores finished runs, so that an
+runs with L = 8 and 16 and those with an LO core leave out the two longest programs, `test3` and
+`pm`. The last line is `CHECK OK` or `CHECK FAIL`. `KEEP=1` stores finished runs, so that an
 interrupted command goes on where it stopped. The columns are explained at the top of
 the script. AIP may delay a job (that is its result, not a failure).
 
@@ -232,10 +240,15 @@ the script. AIP may delay a job (that is its result, not a failure).
 ```bash
 python3 scripts/irq_la.py                       # every interrupt build of steps 1, 2 and 5 -> results/irq_la.csv
 python3 scripts/la_fuzz.py sc 4 500 1000        # 500 random programs, seeds from 1000      -> results/fuzz.csv
-python3 scripts/la_fuzz.py ibex 8 500 2000
+python3 scripts/la_fuzz.py sc 8 500 2000        # 2000 different programs in all
+python3 scripts/la_fuzz.py ibex 4 500 3000
+python3 scripts/la_fuzz.py ibex 8 500 4000
 AIPCR=1 python3 scripts/la_fuzz.py sc 4 300 7000   # also prediction under the credit        -> results/fuzz_acr.csv
-MUT=short python3 scripts/la_fuzz.py sc 4 30    # side tables one instruction too short: must be found
-MUT=handler python3 scripts/la_fuzz.py sc 4 30  # every handler called quiet: must be found
+AIPCR=1 python3 scripts/la_fuzz.py ibex 4 300 7000
+for core in sc ibex; do
+  MUT=short python3 scripts/la_fuzz.py $core 4 30    # side tables one instruction too short: must be found
+  MUT=handler python3 scripts/la_fuzz.py $core 4 30  # every handler called quiet: must be found
+done
 ```
 
 `irq_la.py` runs the builds it finds, and needs `build/vl_l` and `build/vl_li` for L = 4 and
@@ -248,6 +261,8 @@ More fault injection, in the predictors themselves:
 make vsim LAT=4 && make vsim-irq LAT=8
 python3 scripts/la_mutants.py         # LA2 with a too-short window / no base check -> results/la_mutants.csv
 sh scripts/irq_mutants_rebuild.sh     # a table that claims a shared handler quiet  -> results/la_irq_mutants.csv
+make vsim-ibex LAT=8
+IBEX=1 sh scripts/irq_mutants_rebuild.sh   # the same on Ibex -> results/ibex_la_irq_mutants.csv
 ```
 
 The correct predictors must keep every HI job at exactly its isolated time (`irq_mutants`:
@@ -262,6 +277,8 @@ python3 scripts/ibex_check.py         # every program alone, C0 and accesses vs 
 export TACLE_SIM=build/vl_ibex/lat4/tb TACLE_TAG=ibex_
 python3 scripts/tacle_run.py alone && python3 scripts/tacle_run.py mech && python3 scripts/tacle_run.py st
 python3 scripts/tacle_run.py irq      # uses the <name>_tickv builds
+# L = 8, light timer handler (make vsim-ibex LAT=8 first) -> results/ibex_tacle_irq_lat8.csv
+TACLE_SIM=build/vl_ibex/lat8/tb TACLE_LAT=8 TACLE_IRQ_FAST=1 TACLE_MAXCYC=4000000000 python3 scripts/tacle_run.py irq
 unset TACLE_SIM TACLE_TAG
 IBEX=1 sh scripts/irq_sweep.sh
 IBEX=1 python3 scripts/la_mutants.py
@@ -286,6 +303,9 @@ whole run, kernel and ticks included, take exactly as long as without LO traffic
 program names it writes `results/rtos_tacle_partial.csv` (`..._K_partial.csv` with
 `RTOS_KSHARED=1`, `ibex_...` with `RTOS_IBEX=1`); give that file to `rtos_prot.py` with
 `RTOS_SRC=<csv>`.
+One result is not usable: `huff_dec` on the single-cycle core with `RTOS_KSHARED=1` (`ok` = 0, left out
+by the later steps). Run a second time, this benchmark reads stack memory that it never wrote, so its
+work depends on where interrupts left their data, and under round robin it does not end: the run stops at the limit of 3 x 10^9 cycles, after a long time.
 `KEEP=<file>` stores every finished run of both scripts, so that an interrupted command
 goes on where it stopped.
 
@@ -344,6 +364,8 @@ instruction. LA1 and LA2 are left out (they need more RAM read ports).
    python3 scripts/fpga_check.py --alone --out results/fpga_alone_sc.csv            # zero delay, also with --ibex
    ```
 
+   By default the programs with C0 up to 10^7 cycles run; `--limit 1000000000` takes all 54.
+
    `--alone` runs each program without LO traffic and with lookahead alone at all times; on
    the FPGA build both must take the same cycles with the same CRC.
 
@@ -355,7 +377,19 @@ instruction. LA1 and LA2 are left out (they need more RAM read ports).
    binary and `LM_LICENSE_FILE` to your license server. `NOLA=1` builds the
    platform without the lookahead unit and its table, to compare the clock.
    `STFULL=1` reads both table entries on the rising clock edge, so that the check of
-   the lookahead has the whole cycle; `scripts/fpga_fmax.py` collects the clocks. The
+   the lookahead has the whole cycle; `scripts/fpga_fmax.py` collects the
+   clocks of six builds with a target of 50 MHz (20 ns) -> `results/fpga_fmax.csv`:
+
+   ```bash
+   for i in 0 1; do                               # 0: single-cycle core, 1: Ibex
+     IBEX=$i NOLA=0 BUILD=build/fmax/i${i}_n0 fpga/libero/run.sh 20.0      # first version
+     IBEX=$i NOLA=1 BUILD=build/fmax/i${i}_n1 fpga/libero/run.sh 20.0      # without lookahead
+     IBEX=$i STFULL=1 BUILD=build/fmax/i${i}_full fpga/libero/run.sh 20.0  # second version
+   done
+   python3 scripts/fpga_fmax.py
+   ```
+
+   The
    simulator of that version is `make build/vl_fpga_stfull/lat4/tb` (Ibex:
    `build/vl_fpga_ibex_stfull/lat4/tb`), for `scripts/fpga_check.py --fpga`.
 
@@ -367,6 +401,10 @@ instruction. LA1 and LA2 are left out (they need more RAM read ports).
    make build/vl_fpga_cdc/lat4/tb && fpga/icicle/build.sh                    # single-cycle core
    make build/vl_fpga_ibex_cdc/lat4/tb && IBEX=1 fpga/icicle/build.sh        # Ibex
    ```
+
+   `STFULL=1 MC_FREQ=45` builds the version that reads the table on the rising clock
+   edge, for 45 MHz (Ibex: 48); check in `mc.log` that the timing constraints are met.
+   For Ibex, `VFILES=build/vl_fpga_ibex_stfull/lat4/Vtb_fpga__verFiles.dat` gives its file list.
 
    The output is a FlashPro Express job (`build/icicle*/job/`) with the fabric
    and sNVM only; the reference design repository is only read. Programming the
@@ -380,6 +418,18 @@ instruction. LA1 and LA2 are left out (they need more RAM read ports).
    python3 scripts/fpga_check.py --ibex --board root@<board-ip>
    python3 scripts/fpga_check.py --alone --board root@<board-ip> --out results/fpga_alone_board.csv
    ```
+
+   The second version (`STFULL=1`) on the board, against its own simulator, and then the time of
+   long runs in seconds, by the clock of Linux, with lookahead alone and without LO load:
+
+   ```bash
+   python3 scripts/fpga_check.py --fpga build/vl_fpga_stfull/lat4/tb --out results/fpga_check_stfull.csv
+   python3 scripts/fpga_check.py --board root@<board-ip> --out results/fpga_board_stfull.csv
+   python3 scripts/fpga_check.py --alone --board root@<board-ip> --out results/fpga_board_alone_stfull.csv
+   python3 scripts/fpga_wall.py --board root@<board-ip> --out results/fpga_wall.csv
+   ```
+
+   (Ibex: `--ibex`, `build/vl_fpga_ibex_stfull/lat4/tb` and other output names.)
 
 ## Third-party code
 

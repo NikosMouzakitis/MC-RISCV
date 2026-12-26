@@ -2,7 +2,7 @@
 """la_irq_mutants.py -- the interrupt part of the side-table lookahead must be able to fail.
 
 Programs built with TACLE_TICK=10000 TACLE_TICK_EARLY=1 (<name>_tickE): the
-tick handler touches shared memory early (5th instruction), interrupts on.
+tick handler touches shared memory early (8th instruction; Ibex: 5th from the vector slot), interrupts on.
 At L = W = 8 (build/vl_irq/lat8/tb), lookahead only (+LAPRED=3, no budget, no
 credit: every LO grant is a lookahead grant):
   correct : side_table.py --handler tacle_tick   -> the handler is NOT quiet,
