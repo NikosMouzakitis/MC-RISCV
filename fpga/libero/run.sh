@@ -3,6 +3,9 @@
 # Usage (from the repository root): fpga/libero/run.sh [period_ns]
 #   IBEX=1: the SoC with Ibex as the HI core (build/libero_ibex); its file list
 #   is the one Verilator used for build/vl_fpga_ibex/lat4 (make that first).
+#   NOLA=1: without the lookahead unit and its table, to see what they cost in
+#   clock frequency.   STFULL=1: both table entries read at the positive clock
+#   edge, so that the lookahead has the whole cycle.   BUILD=dir: another build directory.
 set -e
 PERIOD=${1:-26.0}
 LIBERO=${LIBERO:-/usr/local/microchip/Libero_SoC_2026.1/Libero_SoC/Designer/bin/libero}
@@ -24,6 +27,11 @@ else
     DEFS='`define FPGA'
     FILES=$(make -s print-rtl-fpga)
 fi
+[ "${NOLA:-0}" = 1 ] && B=${B}_nola && DEFS="$DEFS
+\`define NO_LOOKAHEAD"
+[ "${STFULL:-0}" = 1 ] && B=${B}_stfull && DEFS="$DEFS
+\`define ST_FULL"
+B=${BUILD:-$B}
 rm -rf $B && mkdir -p $B/src
 : > $B/files.txt
 # packages first, then the modules, and last the modules that read signals of

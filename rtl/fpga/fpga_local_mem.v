@@ -15,11 +15,17 @@
 //          core is held in reset the loader writes the RAM through this port.
 // ST_NEG = 1 (Ibex): the side-table entry is read at the negative edge, at
 //          st_addr (the PC in ID/EX, a register), as the handler entry is.
+// ST_FULL = 1: both table entries are read at the positive edge, so that the
+//          lookahead has the whole cycle: the entry of the PC at st_addr, which
+//          must then be the PC of the next cycle, and the handler entry at the
+//          current handler address. In the cycle after the handler address has
+//          changed, that entry is still the old one, so its q bit reads as 0.
 // Every array is split into byte lanes so that synthesis infers block RAM with
 // byte writes from plain Verilog.
 module fpga_local_mem #(
     parameter WORDS = 32768,                // 128 KB, as tb_mc_soc
-    parameter ST_NEG = 0
+    parameter ST_NEG = 0,
+    parameter ST_FULL = 0
 )(
     input             clk,
     input             reset,
@@ -35,7 +41,7 @@ module fpga_local_mem #(
     input      [31:0] d_wdata,
     output reg [31:0] d_rdata,
     input      [31:0] st_haddr,             // byte address of the handler entry
-    output reg [33:0] st_hentry,
+    output     [33:0] st_hentry,
     // loader (port A, only while reset)
     input             ld_ram_we,
     input             ld_st_we,
@@ -53,13 +59,13 @@ module fpga_local_mem #(
 
     wire [AW-1:0] fa = fetch_addr_next[AW+1:2];
     wire [AW-1:0] la = ld_widx[AW-1:0];
-    wire [AW-1:0] aa = ld_st_we ? la : ST_NEG ? st_addr[AW+1:2] : fa;
+    wire [AW-1:0] aa = ld_st_we ? la : (ST_NEG || ST_FULL) ? st_addr[AW+1:2] : fa;
     wire [AW-1:0] da = reset ? la : d_addr[AW+1:2];
     wire [AW-1:0] ha = st_haddr[AW+1:2];
 
     // ---- port A ----
     always @(posedge clk) fetch_data <= {m3[fa], m2[fa], m1[fa], m0[fa]};
-    generate if (ST_NEG) begin : g_st_neg
+    generate if (ST_NEG && !ST_FULL) begin : g_st_neg
         always @(negedge clk) begin
             if (ld_st_we) st[aa] <= {ld_wdata_hi, ld_wdata};
             st_entry <= st[aa];
@@ -84,6 +90,15 @@ module fpga_local_mem #(
         if (we & wbe[3]) m3[da] <= wd[31:24];
         d_rdata <= {m3[da], m2[da], m1[da], m0[da]};
     end
-    always @(negedge clk) st_hentry <= st[ha];
+    generate if (ST_FULL) begin : g_h_pos
+        reg [33:0]   h;
+        reg [AW-1:0] ha_q;
+        always @(posedge clk) begin h <= st[ha]; ha_q <= ha; end
+        assign st_hentry = {h[33], h[32] & (ha_q == ha), h[31:0]};
+    end else begin : g_h_neg
+        reg [33:0] h;
+        always @(negedge clk) h <= st[ha];
+        assign st_hentry = h;
+    end endgenerate
     always @(*) ld_rdata = d_rdata;
 endmodule

@@ -308,6 +308,8 @@ t .. t + L - 1. The simulations check that assumption in every cycle. Each broke
 ```bash
 python3 scripts/la_cost.py                       # predictors (Yosys, 6-input LUTs) -> results/la_cost.csv
 SV2V=/path/to/sv2v python3 scripts/ibex_cost.py  # both cores and LA-ST(+irq) on Ibex -> results/ibex_cost.csv
+python3 scripts/la_unit_cost.py                  # the complete lookahead units, with the logic that keeps the safe bits
+                                                 # (syn/la_unit_cost.v) -> results/la_unit_cost.csv
 make synth                                       # arbiter area
 ```
 
@@ -350,7 +352,12 @@ instruction. LA1 and LA2 are left out (they need more RAM read ports).
 
 2. **Standalone synthesis, place and route** (Libero in batch mode; resources and
    timing): `make libero` or `make libero-ibex`. Set `LIBERO` to the `libero`
-   binary and `LM_LICENSE_FILE` to your license server.
+   binary and `LM_LICENSE_FILE` to your license server. `NOLA=1` builds the
+   platform without the lookahead unit and its table, to compare the clock.
+   `STFULL=1` reads both table entries on the rising clock edge, so that the check of
+   the lookahead has the whole cycle; `scripts/fpga_fmax.py` collects the clocks. The
+   simulator of that version is `make build/vl_fpga_stfull/lat4/tb` (Ibex:
+   `build/vl_fpga_ibex_stfull/lat4/tb`), for `scripts/fpga_check.py --fpga`.
 
 3. **Icicle kit design**: the SoC as an APB target on FIC3 (0x4100_0000) of the
    kit's reference design, with Linux on the application cores.

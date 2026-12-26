@@ -64,6 +64,7 @@ module ibex_hi_core (
     output     [31:0] rf_wdata,
 `ifdef FPGA
     output            la_valid,
+    output     [31:0] la_pc_next,      // value of pc_current in the next cycle
     output            obs_retire,      // an instruction retires (RVFI; boot ROM excluded)
     output     [31:0] obs_pc,
     output     [31:0] obs_instr,
@@ -257,6 +258,8 @@ module ibex_hi_core (
     // for a cycle (instr_valid_id = 0), so no claim is made then.
 `ifdef FPGA
     assign      la_valid   = u_top.u_ibex_core.instr_valid_id;
+    assign      la_pc_next = u_top.u_ibex_core.if_stage_i.if_id_pipe_reg_we ? u_top.u_ibex_core.if_stage_i.pc_if_o
+                                                                            : u_top.u_ibex_core.pc_id;
 `else
     wire        la_valid   = u_top.u_ibex_core.instr_valid_id;
 `endif

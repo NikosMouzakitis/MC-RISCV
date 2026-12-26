@@ -157,6 +157,10 @@ RTL_FPGA = $(RTL) rtl/fpga/fpga_local_mem.v rtl/fpga/fpga_shared_mem.v rtl/fpga/
 $(B)/vl_fpga/lat%/tb: tb/tb_fpga.v $(RTL_FPGA)
 	mkdir -p $(B)/vl_fpga/lat$*
 	verilator $(VL_FLAGS) --top-module tb_fpga +define+FPGA -GLAT=$* -Mdir $(B)/vl_fpga/lat$* -o tb tb/tb_fpga.v $(RTL_FPGA) > $(B)/vl_fpga/lat$*.log 2>&1 || (grep -E "%Error" $(B)/vl_fpga/lat$*.log | head -30; false)
+# the same with both table entries read at the positive edge (fpga/libero/run.sh, STFULL=1)
+$(B)/vl_fpga_stfull/lat%/tb: tb/tb_fpga.v $(RTL_FPGA)
+	mkdir -p $(B)/vl_fpga_stfull/lat$*
+	verilator $(VL_FLAGS) --top-module tb_fpga +define+FPGA +define+ST_FULL -GLAT=$* -Mdir $(B)/vl_fpga_stfull/lat$* -o tb tb/tb_fpga.v $(RTL_FPGA) > $(B)/vl_fpga_stfull/lat$*.log 2>&1 || (grep -E "%Error" $(B)/vl_fpga_stfull/lat$*.log | head -30; false)
 
 # the Icicle build: mc_fpga_top behind the APB clock-domain crossing (tb_fpga +define+CDC)
 $(B)/vl_fpga_cdc/lat%/tb: tb/tb_fpga.v $(RTL_FPGA) rtl/fpga/mc_apb_cdc.v
@@ -208,6 +212,10 @@ $(B)/ibex_fpga/ibex_core.sv: $(IBEX)/rtl/ibex_core.sv scripts/ibex_fpga_patch.py
 $(B)/vl_fpga_ibex/lat%/tb: tb/tb_fpga.v $(RTL_FPGA_IBEX)
 	mkdir -p $(B)/vl_fpga_ibex/lat$*
 	verilator $(VL_FLAGS) $(IBEX_FLAGS) --top-module tb_fpga +define+FPGA -GLAT=$* -Mdir $(B)/vl_fpga_ibex/lat$* -o tb $(IBEX_PKGS) tb/tb_fpga.v $(RTL_FPGA_IBEX) > $(B)/vl_fpga_ibex/lat$*.log 2>&1 || (grep -E "%Error" $(B)/vl_fpga_ibex/lat$*.log | head -30; false)
+# the same with both table entries read at the positive edge (fpga/libero/run.sh, STFULL=1)
+$(B)/vl_fpga_ibex_stfull/lat%/tb: tb/tb_fpga.v $(RTL_FPGA_IBEX)
+	mkdir -p $(B)/vl_fpga_ibex_stfull/lat$*
+	verilator $(VL_FLAGS) $(IBEX_FLAGS) --top-module tb_fpga +define+FPGA +define+ST_FULL -GLAT=$* -Mdir $(B)/vl_fpga_ibex_stfull/lat$* -o tb $(IBEX_PKGS) tb/tb_fpga.v $(RTL_FPGA_IBEX) > $(B)/vl_fpga_ibex_stfull/lat$*.log 2>&1 || (grep -E "%Error" $(B)/vl_fpga_ibex_stfull/lat$*.log | head -30; false)
 $(B)/vl_fpga_ibex_cdc/lat%/tb: tb/tb_fpga.v $(RTL_FPGA_IBEX) rtl/fpga/mc_apb_cdc.v
 	mkdir -p $(B)/vl_fpga_ibex_cdc/lat$*
 	verilator $(VL_FLAGS) $(IBEX_FLAGS) --top-module tb_fpga +define+FPGA +define+CDC -GLAT=$* -Mdir $(B)/vl_fpga_ibex_cdc/lat$* -o tb $(IBEX_PKGS) tb/tb_fpga.v $(RTL_FPGA_IBEX) rtl/fpga/mc_apb_cdc.v > $(B)/vl_fpga_ibex_cdc/lat$*.log 2>&1 || (grep -E "%Error" $(B)/vl_fpga_ibex_cdc/lat$*.log | head -30; false)

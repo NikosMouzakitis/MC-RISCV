@@ -127,7 +127,7 @@ module mc_soc #(
         .rf_we(rf_we), .rf_rd(rf_rd), .rf_wdata(rf_wdata),
 `ifdef FPGA
 `ifdef IBEX_CORE
-        .la_valid(ibex_la_valid), .obs_retire(obs_retire), .obs_pc(obs_pc), .obs_instr(obs_instr),
+        .la_valid(ibex_la_valid), .la_pc_next(la_pc_next), .obs_retire(obs_retire), .obs_pc(obs_pc), .obs_instr(obs_instr),
         .obs_rd(obs_rd), .obs_wval(obs_wval), .obs_take_irq(obs_take_irq),
         .obs_irq_pending(obs_irq_pending), .obs_mret(obs_mret), .obs_isr_take(obs_isr_take),
         .obs_isr_end(obs_isr_end),
@@ -141,6 +141,7 @@ module mc_soc #(
 `ifdef FPGA
 `ifdef IBEX_CORE
     wire        ibex_la_valid;
+    wire [31:0] la_pc_next;
 `else
     wire [31:0] imem_addr_next;
     wire        obs_stall;
@@ -256,7 +257,11 @@ module mc_soc #(
     // It drives the same signal as the lookahead, so the arbiter and the monitor treat
     // both alike and `unsound` in the testbench counts its wrong predictions.
 `ifdef FPGA
+`ifdef NO_LOOKAHEAD       // timing comparison only (fpga/libero/run.sh, NOLA=1): synthesis removes the unit and the table
+    assign hi_quiet = 1'b0;
+`else
     assign hi_quiet = hi_quiet_la;
+`endif
     wire       lo_block_x = bm_lo_block;
 `else
     reg        aip_on;
@@ -308,13 +313,23 @@ module mc_soc #(
     // Ibex registers the fetched word itself (ibex_hi_core): port A reads at
     // the fetch address of this cycle, and the side-table entry of pc_id (a
     // register) is read at the negative edge
+`ifdef ST_FULL      // both table entries at the positive edge (fpga_local_mem.v)
+    fpga_local_mem #(.WORDS(RAM_WORDS), .ST_FULL(1)) lmem(
+        .st_addr(la_pc_next),
+`else
     fpga_local_mem #(.WORDS(RAM_WORDS), .ST_NEG(1)) lmem(
+        .st_addr(la_pc),
+`endif
         .clk(clk), .reset(reset),
-        .fetch_addr_next(imem_addr), .fetch_data(imem_rdata), .st_addr(la_pc), .st_entry(st_entry),
+        .fetch_addr_next(imem_addr), .fetch_data(imem_rdata), .st_entry(st_entry),
+`else
+`ifdef ST_FULL
+    fpga_local_mem #(.WORDS(RAM_WORDS), .ST_FULL(1)) lmem(
 `else
     fpga_local_mem #(.WORDS(RAM_WORDS)) lmem(
+`endif
         .clk(clk), .reset(reset),
-        .fetch_addr_next(imem_addr_next), .fetch_data(imem_rdata), .st_addr(32'd0), .st_entry(st_entry),
+        .fetch_addr_next(imem_addr_next), .fetch_data(imem_rdata), .st_addr(imem_addr_next), .st_entry(st_entry),
 `endif
         .d_addr(dmem_addr), .d_we(dmem_we && is_local), .d_be(dmem_be), .d_wdata(dmem_wdata),
         .d_rdata(local_rdata), .st_haddr(core_irq_handler), .st_hentry(st_hentry),
