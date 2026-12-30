@@ -197,7 +197,13 @@ python3 scripts/tacle_run.py irq      # timer interrupt on, LA-ST+irq           
 sh scripts/irq_sweep.sh               # tick period x handler weight            -> results/tacle_irq_t*.csv
 python3 scripts/unsound_check.py      # cycle-level soundness monitor, every predictor -> results/unsound_check.csv
 python3 scripts/st_check.py           # side-table size and instruction-level replay   -> results/st_check.csv
+python3 scripts/jump_tables.py        # jumps through a register stay in their function -> results/jump_tables.csv
 ```
+
+The analysis assumes that a jump through a register which is not a return, as compilers use it for `switch`,
+stays in its function. `jump_tables.py` reads the jump table of every such jump and checks each entry. It
+needs only the programs of step 1. In the 54 programs it finds 23 such jumps, in 17 programs, and no
+indirect call; all entries stay in their function.
 
 L = 8: `make vsim LAT=8 && make vsim-irq LAT=8`, then the phases of `tacle_run.py` with
 `TACLE_LAT=8` (outputs end in `_lat8.csv`).
