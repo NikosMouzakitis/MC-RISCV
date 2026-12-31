@@ -42,7 +42,7 @@ rtl/                 the SoC
   lo_core_sys.v        a second RV32IM core as an LO master
   mc_regs.v clint.v core_port.v shared_mem.v traffic_gen.v
 tb/                  testbenches: arbiter and crossbar unit tests, full SoC, FPGA top over APB
-formal/              model for the proof on the arbiter, the monitor and the memory
+formal/              what is proved of the arbiter, the monitor and the memory (single_la.v) and of the lookahead unit (la_st_props.vh)
 sw/                  HI programs: startup, linker scripts, MMIO helpers (mc.h)
   tacle/               wrapper that runs a TACLeBench program as periodic HI jobs
   locore/              wrapper that runs a TACLeBench program for ever on the LO core
@@ -63,8 +63,8 @@ Tested on Ubuntu 24.04 with:
 | RISC-V GCC (`riscv64-unknown-elf-*`) | 13.2.0 | compiling the HI programs (`-march=rv32im_zicsr -mabi=ilp32`) |
 | Python | 3.12 | scripts (standard library only) |
 | Icarus Verilog | 12.0 | the quick tests (`make test-arb`, `make sim`, ...) |
-| Yosys | 0.33 | the proof (`scripts/formal_single.sh`) and logic cost (`make synth`, `scripts/la_cost.py`, `scripts/ibex_cost.py`) |
-| sv2v | any recent | only `scripts/ibex_cost.py` (`SV2V=/path/to/sv2v`) |
+| Yosys | 0.33 | the proofs (`scripts/formal_single.sh`, `scripts/formal_la_st.py`) and logic cost (`make synth`, `scripts/la_cost.py`, `scripts/ibex_cost.py`) |
+| sv2v | any recent | only `scripts/ibex_cost.py` and the Ibex part of `scripts/formal_la_st.py` (`SV2V=/path/to/sv2v`) |
 | GTKWave | any | only `make wave` |
 | Microchip Libero SoC | 2026.1 | only the FPGA builds |
 
@@ -315,19 +315,29 @@ work depends on where interrupts left their data, and under round robin it does 
 `KEEP=<file>` stores every finished run of both scripts, so that an interrupted command
 goes on where it stopped.
 
-### 7. Proof
+### 7. Proofs
 
 ```bash
-scripts/formal_single.sh              # L = 2, 4, 8, 16 -> results/formal_single.txt
+scripts/formal_single.sh              # arbiter, monitor: L = 2, 4, 8, 16 -> results/formal_single.txt
+python3 scripts/formal_la_st.py     # lookahead unit: both cores, L = 2, 4, 8, 16 -> results/formal_la_st.txt
+python3 scripts/formal_la_st.py sc 4   # only one core and one L
 ```
 
-Yosys proves by k-induction, on the arbiter, the budget monitor and the memory of this
+The first script proves by k-induction with Yosys, on the arbiter, the budget monitor and the memory of this
 repository and for any requests, that (0) with lookahead alone the HI core gets every
 grant and answer in the same cycle as without LO masters, (1) with a credit X it waits
 at most max(X - 1, L - 1) cycles in a job, and (2) after the C_LO switch at most L - 1.
 The assumption is the lookahead contract: "quiet" in cycle t means no HI request in
 t .. t + L - 1. The simulations check that assumption in every cycle. Each broken variant
 (`MUT_...`, `COVER`) must be refuted.
+
+The second script proves that the RTL of LA-ST and LA-ST+irq computes this "quiet" as defined, in
+every cycle, for any program and any table, with the complete core (its own or Ibex; only the results
+of multiplications and divisions are free): the safe bits agree with the values in the registers, the
+table words are those of the PC and of the handler address, and "quiet" is 1 exactly if the check of
+these words succeeds. It covers the simulated design and both FPGA versions. `formal/la_st_props.vh`
+states the properties and the assumptions. Ten broken variants must be refuted. The analysis tool
+(`scripts/side_table.py`) and the behaviour of the cores are not covered by these proofs.
 
 ### 8. Logic cost
 
